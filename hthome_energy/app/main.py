@@ -8,20 +8,26 @@ import logging
 import os
 import signal
 from collections import deque
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import aiohttp
 from aiohttp import web
 
 from .client import HtHomeClient
-from .const import ADDON_VERSION, ENERGY_TYPES
+from .const import ADDON_VERSION, ENERGY_TYPES, TIMEZONE
 from .mqtt_bridge import MqttBridge, resolve_command_energy
 from .storage import EnergyCacheStorage
 from .web import create_web_app
 
 _LOGGER = logging.getLogger(__name__)
 OPTIONS_PATH = Path("/data/options.json")
+try:
+    KST = ZoneInfo(TIMEZONE)
+except ZoneInfoNotFoundError:
+    KST = timezone(timedelta(hours=9))
 
 
 class RingBufferHandler(logging.Handler):
@@ -67,6 +73,7 @@ class AddonService:
             request_delay_seconds=float(options.get("request_delay_seconds", 3)),
         )
         self.sync_interval_minutes = int(options.get("sync_interval_minutes", 60))
+        self.history_years = max(1, min(10, int(options.get("history_years", 3))))
         self.sync_monthly_on_regular = bool(options.get("sync_monthly_on_regular", False))
         self.sync_lock = asyncio.Lock()
         self.current_task: str = ""
@@ -106,7 +113,6 @@ class AddonService:
         )
         self.mqtt.start()
 
-        # Start Ingress Web Server on port 8099
         web_app = create_web_app(self)
         runner = web.AppRunner(web_app)
         await runner.setup()
@@ -114,18 +120,19 @@ class AddonService:
         await site.start()
         _LOGGER.info("Ingress Web UI listening on port 8099 (v%s)", ADDON_VERSION)
 
-        # Only trigger initial sync if cache is completely empty; otherwise serve cached data immediately!
         has_any_cache = any(
             bool(self.storage.get_entry(code).get("last_updated_kst"))
             for code in ENERGY_TYPES
         )
         if not has_any_cache:
-            _LOGGER.info("Cache is empty; scheduling initial full sync in background.")
-            self.schedule_sync(target="ALL", full=True)
+            _LOGGER.info(
+                "Cache is empty; scheduling initial %d-year sync in background.",
+                self.history_years,
+            )
+            self.schedule_sync(target="ALL", mode="backfill")
         else:
             _LOGGER.info("Loaded persistent cache; skipping startup API calls (zero reboot delay).")
 
-        # Start periodic incremental sync scheduler
         sched_task = asyncio.create_task(self._scheduler_loop())
         self._bg_tasks.add(sched_task)
 
@@ -142,26 +149,47 @@ class AddonService:
 
     async def handle_mqtt_command(self, cmd: str) -> None:
         if cmd == "sync_all":
-            self.schedule_sync(target="ALL", full=False)
+            self.schedule_sync(target="ALL", mode="incremental")
         elif cmd == "full_resync":
-            self.schedule_sync(target="ALL", full=True)
+            self.schedule_sync(target="ALL", mode="full")
         else:
             code = resolve_command_energy(cmd)
             if code:
-                self.schedule_sync(target=code, full=False)
+                self.schedule_sync(target=code, mode="incremental")
             else:
                 _LOGGER.warning("Unknown MQTT command: %s", cmd)
 
-    def schedule_sync(self, target: str = "ALL", full: bool = False) -> bool:
+    def schedule_sync(
+        self,
+        target: str = "ALL",
+        mode: str = "incremental",
+        *,
+        year: int | None = None,
+        month: int | None = None,
+        force: bool = False,
+    ) -> bool:
         if self.sync_lock.locked():
-            _LOGGER.info("Sync already in progress (%s); ignoring duplicate request.", self.current_task)
+            _LOGGER.info(
+                "Sync already in progress (%s); ignoring duplicate request.",
+                self.current_task,
+            )
             return False
-        task = asyncio.create_task(self.run_sync(target=target, full=full))
+        task = asyncio.create_task(
+            self.run_sync(target=target, mode=mode, year=year, month=month, force=force)
+        )
         self._bg_tasks.add(task)
         task.add_done_callback(self._bg_tasks.discard)
         return True
 
-    async def run_sync(self, target: str = "ALL", full: bool = False) -> None:
+    async def run_sync(
+        self,
+        target: str = "ALL",
+        mode: str = "incremental",
+        *,
+        year: int | None = None,
+        month: int | None = None,
+        force: bool = False,
+    ) -> None:
         if not self.options.get("username") or not self.options.get("password"):
             _LOGGER.error("HT Home credentials are not configured in add-on options.")
             return
@@ -172,40 +200,102 @@ class AddonService:
             _LOGGER.warning("Invalid sync target: %s", target)
             return
 
+        now_kr = datetime.now(KST)
         async with self.sync_lock:
-            mode_str = "전체 재조회" if full else "이번 달 증분"
-            self.current_task = f"{target} ({mode_str})"
-            _LOGGER.info("Starting sync: target=%s mode=%s", target, mode_str)
+            self.current_task = f"{target} ({mode})"
+            _LOGGER.info(
+                "Starting sync: target=%s mode=%s year=%s month=%s force=%s",
+                target,
+                mode,
+                year,
+                month,
+                force,
+            )
             try:
                 for code in codes:
-                    self.current_task = f"{code} ({mode_str})"
-                    need_monthly = (
-                        full
-                        or self.sync_monthly_on_regular
-                        or self.storage.needs_monthly_fetch(code)
-                    )
-                    need_last_year = full or self.storage.needs_last_year_fetch(code)
+                    updated = False
 
-                    fetched = await self.client.fetch_energy(
-                        code,
-                        fetch_daily=True,
-                        fetch_monthly=need_monthly,
-                        fetch_last_year=need_last_year,
-                    )
-                    if self.storage.merge_result(code, fetched):
-                        if self.mqtt:
-                            self.mqtt.publish_energy(code)
-                        _LOGGER.info(
-                            "Synced %s (daily=True, monthly=%s, last_year=%s)",
-                            code,
-                            need_monthly,
-                            need_last_year,
+                    if mode == "year" and year is not None:
+                        if not force and year < now_kr.year and self.storage.has_year(code, year):
+                            _LOGGER.info("Skipping %s %d (already cached).", code, year)
+                            continue
+                        self.current_task = f"{code} ({year}년 월간)"
+                        res = await self.client.fetch_year(code, year)
+                        updated = self.storage.merge_year_monthly(code, year, res, now_kr)
+
+                    elif mode == "month_daily" and year is not None and month is not None:
+                        is_cur = year == now_kr.year and month == now_kr.month
+                        if (
+                            not force
+                            and not is_cur
+                            and self.storage.has_month_daily(code, year, month)
+                        ):
+                            _LOGGER.info(
+                                "Skipping %s %04d-%02d daily (already cached).",
+                                code,
+                                year,
+                                month,
+                            )
+                            continue
+                        self.current_task = f"{code} ({year}-{month:02d} 일간)"
+                        res = await self.client.fetch_month_daily(code, year, month)
+                        updated = self.storage.merge_daily_month(
+                            code, year, month, res, rollup_monthly=is_cur, now_kr=now_kr
                         )
+
                     else:
-                        _LOGGER.warning("No data updated for %s", code)
+                        # incremental / backfill / full
+                        # 1) Always fetch current month daily
+                        self.current_task = f"{code} (이번 달 일간)"
+                        need_cur_year = (
+                            mode == "full"
+                            or self.sync_monthly_on_regular
+                            or self.storage.needs_current_year_fetch(code, now_kr)
+                        )
+                        daily_res = await self.client.fetch_month_daily(
+                            code, now_kr.year, now_kr.month
+                        )
+                        if self.storage.merge_daily_month(
+                            code,
+                            now_kr.year,
+                            now_kr.month,
+                            daily_res,
+                            rollup_monthly=not need_cur_year,
+                            now_kr=now_kr,
+                        ):
+                            updated = True
+
+                        # 2) Current year monthly if needed
+                        if need_cur_year:
+                            self.current_task = f"{code} ({now_kr.year}년 월간)"
+                            yr_res = await self.client.fetch_year(code, now_kr.year)
+                            if self.storage.merge_year_monthly(code, now_kr.year, yr_res, now_kr):
+                                updated = True
+
+                        # 3) Past years: only missing years (or all history_years on full)
+                        if mode == "full":
+                            past_years = list(
+                                range(now_kr.year - self.history_years + 1, now_kr.year)
+                            )
+                        else:
+                            # On incremental or backfill, only fetch missing past years (zero duplicate!)
+                            past_years = self.storage.missing_past_years(
+                                code,
+                                self.history_years if mode == "backfill" else 2,
+                                now_kr,
+                            )
+
+                        for py in past_years:
+                            self.current_task = f"{code} ({py}년 월간)"
+                            py_res = await self.client.fetch_year(code, py)
+                            if self.storage.merge_year_monthly(code, py, py_res, now_kr):
+                                updated = True
+
+                    if updated and self.mqtt:
+                        self.mqtt.publish_energy(code)
             finally:
                 self.current_task = ""
-                _LOGGER.info("Sync finished: target=%s", target)
+                _LOGGER.info("Sync finished: target=%s mode=%s", target, mode)
 
     async def _scheduler_loop(self) -> None:
         while not self._stop_event.is_set():
@@ -214,7 +304,7 @@ class AddonService:
                 continue
             await asyncio.sleep(self.sync_interval_minutes * 60)
             if not self._stop_event.is_set():
-                self.schedule_sync(target="ALL", full=False)
+                self.schedule_sync(target="ALL", mode="incremental")
 
 
 def load_options() -> dict[str, Any]:
@@ -226,7 +316,7 @@ def load_options() -> dict[str, Any]:
 async def async_main() -> None:
     options = load_options()
     level_name = str(options.get("log_level", "info")).upper()
-    log_buffer: deque[str] = deque(maxlen=120)
+    log_buffer: deque[str] = deque(maxlen=150)
 
     fmt = logging.Formatter("%(asctime)s [%(levelname)s] %(name)s: %(message)s")
     root = logging.getLogger()

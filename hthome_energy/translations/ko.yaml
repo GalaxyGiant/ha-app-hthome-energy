@@ -20,6 +20,9 @@ configuration:
   sync_interval_minutes:
     name: 자동 증분 동기화 주기 (분)
     description: 이번 달 데이터만 증분 조회하는 주기입니다. 0으로 설정하면 수동/자동화 버튼으로만 동기화합니다.
+  history_years:
+    name: 과거 데이터 보관 연수 (년)
+    description: 올해 포함 몇 년치 월간 데이터를 애드온에 누적 보관할지 설정합니다 (1~10년, 이미 저장된 과거 연도는 재조회하지 않음).
   request_delay_seconds:
     name: API 요청 간 딜레이 (초)
     description: 서버 차단 방지를 위한 요청 간 최소 대기 시간입니다 (추가로 0~0.8초 랜덤 지터 적용).

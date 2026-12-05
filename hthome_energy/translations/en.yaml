@@ -20,6 +20,9 @@ configuration:
   sync_interval_minutes:
     name: Incremental sync interval (minutes)
     description: Periodic sync interval for current month only. Set 0 for manual/automation trigger only.
+  history_years:
+    name: History archive years
+    description: Number of years (1-10, including current year) to archive locally. Already-cached past years are never re-fetched automatically.
   request_delay_seconds:
     name: API request delay (seconds)
     description: Minimum delay between API requests (+ 0~0.8s jitter) to avoid server rate limiting.

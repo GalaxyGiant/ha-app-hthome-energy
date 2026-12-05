@@ -239,6 +239,24 @@ class HtHomeClient:
             _LOGGER.error("Parsing error: %s", err)
             return None
 
+    async def fetch_year(
+        self, energy_code: str, year: int
+    ) -> dict[str, Any] | None:
+        """Fetch all 12 monthly values for a specific calendar year."""
+        target = date(int(year), 1, 1)
+        return await self._fetch_period(energy_code, "YEAR", target)
+
+    async def fetch_month_daily(
+        self, energy_code: str, year: int, month: int
+    ) -> dict[str, Any] | None:
+        """Fetch daily values for a specific calendar month."""
+        now_kr = datetime.now(KST)
+        if int(year) == now_kr.year and int(month) == now_kr.month:
+            target = now_kr.date()
+        else:
+            target = date(int(year), int(month), 1)
+        return await self._fetch_period(energy_code, "MONTH", target)
+
     async def close(self) -> None:
         if self.session and not self.session.closed:
             await self.session.close()
