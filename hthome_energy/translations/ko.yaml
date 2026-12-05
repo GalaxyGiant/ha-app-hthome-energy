@@ -1,0 +1,46 @@
+configuration:
+  username:
+    name: HT Home 아이디
+    description: www2.hthomeservice.com 로그인 아이디
+  password:
+    name: HT Home 비밀번호
+    description: www2.hthomeservice.com 로그인 비밀번호
+  site_id:
+    name: 단지 코드 (Site ID)
+    description: HT Home 아파트 단지 코드 (기본값 108)
+  dong:
+    name: 동
+    description: 거주 동 번호
+  ho:
+    name: 호
+    description: 거주 호 번호
+  client_id:
+    name: Client ID
+    description: 기본값 HT-WEB
+  sync_interval_minutes:
+    name: 자동 증분 동기화 주기 (분)
+    description: 이번 달 데이터만 증분 조회하는 주기입니다. 0으로 설정하면 수동/자동화 버튼으로만 동기화합니다.
+  request_delay_seconds:
+    name: API 요청 간 딜레이 (초)
+    description: 서버 차단 방지를 위한 요청 간 최소 대기 시간입니다 (추가로 0~0.8초 랜덤 지터 적용).
+  sync_monthly_on_regular:
+    name: 일반 동기화 시 연간 API도 함께 조회
+    description: 끄면(권장) 이번 달 일간 API만 조회해 월간 합계를 자동 계산하며, 연도/월 변경 시에만 연간 API를 호출합니다.
+  mqtt_host:
+    name: MQTT 브로커 호스트 (선택)
+    description: 비워두면 Home Assistant Mosquitto 애드온에 자동으로 연결됩니다.
+  mqtt_port:
+    name: MQTT 포트
+    description: 기본값 1883
+  mqtt_username:
+    name: MQTT 사용자명 (선택)
+    description: 비워두면 Supervisor MQTT 자격증명을 자동 사용합니다.
+  mqtt_password:
+    name: MQTT 비밀번호 (선택)
+    description: 비워두면 Supervisor MQTT 자격증명을 자동 사용합니다.
+  mqtt_topic_prefix:
+    name: MQTT 토픽 접두사
+    description: 기본값 hthome_energy
+  log_level:
+    name: 로그 레벨
+    description: debug / info / warning / error

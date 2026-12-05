@@ -1,0 +1,46 @@
+configuration:
+  username:
+    name: HT Home Username
+    description: Login ID for www2.hthomeservice.com
+  password:
+    name: HT Home Password
+    description: Login password for www2.hthomeservice.com
+  site_id:
+    name: Site ID
+    description: Apartment site code (default 108)
+  dong:
+    name: Dong (Building)
+    description: Building number
+  ho:
+    name: Ho (Unit)
+    description: Unit number
+  client_id:
+    name: Client ID
+    description: Default HT-WEB
+  sync_interval_minutes:
+    name: Incremental sync interval (minutes)
+    description: Periodic sync interval for current month only. Set 0 for manual/automation trigger only.
+  request_delay_seconds:
+    name: API request delay (seconds)
+    description: Minimum delay between API requests (+ 0~0.8s jitter) to avoid server rate limiting.
+  sync_monthly_on_regular:
+    name: Fetch yearly API on regular sync
+    description: When off (recommended), regular sync fetches only current-month daily usage and rolls up the monthly total.
+  mqtt_host:
+    name: MQTT Broker Host (optional)
+    description: Leave blank to auto-discover Home Assistant Mosquitto service.
+  mqtt_port:
+    name: MQTT Port
+    description: Default 1883
+  mqtt_username:
+    name: MQTT Username (optional)
+    description: Leave blank to use Supervisor MQTT credentials.
+  mqtt_password:
+    name: MQTT Password (optional)
+    description: Leave blank to use Supervisor MQTT credentials.
+  mqtt_topic_prefix:
+    name: MQTT Topic Prefix
+    description: Default hthome_energy
+  log_level:
+    name: Log Level
+    description: debug / info / warning / error
