@@ -302,8 +302,10 @@ INDEX_HTML = """<!DOCTYPE html>
 
         document.getElementById('logBox').textContent = (d.logs || []).join('\\n') || '로그 없음';
         if (activeTab !== 'OVERVIEW' && !d.sync_in_progress) loadEnergyDetail();
+        scheduleNextPoll(d.sync_in_progress);
       } catch (err) {
         console.error(err);
+        scheduleNextPoll(false);
       }
     }
 
@@ -437,8 +439,13 @@ INDEX_HTML = """<!DOCTYPE html>
       }
     }
 
-    loadStatus();
-    setInterval(loadStatus, 4000);
+    let pollTimer = null;
+    function scheduleNextPoll(inProgress) {
+      if (pollTimer) clearTimeout(pollTimer);
+      pollTimer = setTimeout(loadStatus, inProgress ? 2500 : 30000);
+    }
+
+    loadStatus().then(() => scheduleNextPoll(lastStatus && lastStatus.sync_in_progress));
   </script>
 </body>
 </html>

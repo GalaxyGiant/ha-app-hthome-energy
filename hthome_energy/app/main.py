@@ -114,7 +114,7 @@ class AddonService:
         self.mqtt.start()
 
         web_app = create_web_app(self)
-        runner = web.AppRunner(web_app)
+        runner = web.AppRunner(web_app, access_log=None)
         await runner.setup()
         site = web.TCPSite(runner, "0.0.0.0", 8099)
         await site.start()
@@ -294,8 +294,10 @@ class AddonService:
                     if updated and self.mqtt:
                         self.mqtt.publish_energy(code)
             finally:
+                # Disconnect completely from HT Home server after every sync cycle
+                await self.client.close()
                 self.current_task = ""
-                _LOGGER.info("Sync finished: target=%s mode=%s", target, mode)
+                _LOGGER.info("Sync finished & HT Home session closed: target=%s mode=%s", target, mode)
 
     async def _scheduler_loop(self) -> None:
         while not self._stop_event.is_set():

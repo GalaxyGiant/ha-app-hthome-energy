@@ -242,8 +242,16 @@ class HtHomeClient:
     async def fetch_year(
         self, energy_code: str, year: int
     ) -> dict[str, Any] | None:
-        """Fetch all 12 monthly values for a specific calendar year."""
-        target = date(int(year), 1, 1)
+        """Fetch all 12 monthly values for a specific calendar year.
+
+        HT Home's period=YEAR endpoint returns the 12 months ending at `date`.
+        Use Dec 1 for past years (YYYY-12-01) and current month 1st for current year.
+        """
+        now_kr = datetime.now(KST)
+        if int(year) < now_kr.year:
+            target = date(int(year), 12, 1)
+        else:
+            target = date(int(year), now_kr.month, 1)
         return await self._fetch_period(energy_code, "YEAR", target)
 
     async def fetch_month_daily(
@@ -258,5 +266,9 @@ class HtHomeClient:
         return await self._fetch_period(energy_code, "MONTH", target)
 
     async def close(self) -> None:
+        """Close HTTP session completely and clear auth token."""
         if self.session and not self.session.closed:
             await self.session.close()
+        self.session = None
+        self.auth_token = None
+        self._has_requested = False

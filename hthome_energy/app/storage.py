@@ -199,7 +199,15 @@ class EnergyCacheStorage:
                 count += 1
 
         if count == 0:
+            _LOGGER.warning(
+                "No %d-xx monthly records in API response for %s (returned keys: %s)",
+                year,
+                energy_code,
+                sorted(monthly_payload["history"].keys())[:5],
+            )
             return False
+
+        _LOGGER.info("Stored %d monthly records for %s (%d)", count, energy_code, year)
 
         entry["monthly"] = dict(sorted(monthly_map.items()))
         fy = set(entry.get("fetched_years") or [])
