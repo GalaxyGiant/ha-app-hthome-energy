@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-ADDON_VERSION = "1.1.1"
+ADDON_VERSION = "1.1.2"
 TIMEZONE = "Asia/Seoul"
 
 # API energyType -> entity suffix

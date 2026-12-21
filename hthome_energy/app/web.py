@@ -162,9 +162,10 @@ INDEX_HTML = """<!DOCTYPE html>
   <div class="wrap">
     <header>
       <h1>HT Home Energy <span id="ver" style="font-size:12px;color:var(--muted);font-weight:500;"></span></h1>
-      <div class="badges">
+      <div class="badges" style="align-items:center;">
         <span id="mqttBadge" class="badge">MQTT 확인 중...</span>
         <span id="syncBadge" class="badge">대기 중</span>
+        <button id="btnBackHome" class="btn-secondary" style="padding:5px 11px;font-size:12px;border-radius:999px;cursor:pointer;" title="에너지 대시보드로 돌아가기">🏠 대시보드</button>
       </div>
     </header>
 
@@ -444,6 +445,101 @@ INDEX_HTML = """<!DOCTYPE html>
       if (pollTimer) clearTimeout(pollTimer);
       pollTimer = setTimeout(loadStatus, inProgress ? 2500 : 30000);
     }
+
+    function hideParentHaIngressHeader() {
+      try {
+        if (!window.top || window.top === window) return;
+        const ua = (navigator.userAgent || "") + " " + (window.top.navigator?.userAgent || "");
+        const haEl = window.top.document.querySelector("home-assistant");
+        const isAdmin = haEl?.hass?.user?.is_admin;
+        const isHaApp =
+          /home\s*assistant/i.test(ua) ||
+          Boolean(window.top.externalApp) ||
+          Boolean(window.top.webkit?.messageHandlers?.externalBus);
+        // 모바일 HA 앱이거나 비관리자일 때 상단 HA 타이틀바 숨김
+        if (!isHaApp && isAdmin !== false) return;
+
+        const css = `
+          .toolbar, header, .header, .mdc-top-app-bar, ha-menu-button, .title {
+            display: none !important;
+            height: 0 !important;
+            min-height: 0 !important;
+            padding: 0 !important;
+            margin: 0 !important;
+          }
+          .content, main, .mdc-top-app-bar--fixed-adjust, iframe {
+            padding-top: 0 !important;
+            margin-top: 0 !important;
+            top: 0 !important;
+            height: 100dvh !important;
+            max-height: 100dvh !important;
+          }
+        `;
+
+        const injectIntoRoot = (root) => {
+          if (!root || root.querySelector("#hthome-energy-hide-ha-header")) return;
+          const st = window.top.document.createElement("style");
+          st.id = "hthome-energy-hide-ha-header";
+          st.textContent = css;
+          root.appendChild(st);
+        };
+
+        const applyFromFrame = () => {
+          let node = window.frameElement;
+          if (!node) return false;
+          let hit = false;
+          for (let depth = 0; depth < 8 && node; depth++) {
+            const root = node.getRootNode ? node.getRootNode() : null;
+            const host = root && root.host ? root.host : null;
+            const hostTag = (host?.tagName || "").toLowerCase();
+            if (hostTag === "home-assistant-main" || hostTag === "home-assistant") break;
+
+            if (root && root !== window.top.document) {
+              injectIntoRoot(root);
+              root.querySelectorAll("hass-subpage, ha-top-app-bar-fixed, hass-tabs-subpage").forEach(el => {
+                if (el.shadowRoot) injectIntoRoot(el.shadowRoot);
+              });
+              hit = true;
+            }
+            const nodeTag = (node.tagName || "").toLowerCase();
+            if (node.shadowRoot && (nodeTag.includes("subpage") || nodeTag.includes("app-bar") || nodeTag.includes("ingress"))) {
+              injectIntoRoot(node.shadowRoot);
+              hit = true;
+            }
+            node = node.parentElement || host;
+          }
+          return hit;
+        };
+
+        let tries = 0;
+        const tick = () => {
+          applyFromFrame();
+          if (tries < 6) {
+            tries++;
+            setTimeout(tick, 300);
+          }
+        };
+        tick();
+      } catch (e) {}
+    }
+
+    hideParentHaIngressHeader();
+
+    document.getElementById("btnBackHome").addEventListener("click", () => {
+      const target = "/home-bubble/energy";
+      try {
+        if (window.top && window.top !== window) {
+          window.top.history.pushState(null, "", target);
+          window.top.dispatchEvent(new Event("location-changed"));
+          return;
+        }
+      } catch (e) {}
+      try {
+        window.top.location.href = target;
+      } catch (e) {
+        window.location.href = target;
+      }
+    });
 
     loadStatus().then(() => scheduleNextPoll(lastStatus && lastStatus.sync_in_progress));
   </script>
