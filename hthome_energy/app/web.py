@@ -459,6 +459,17 @@ INDEX_HTML = """<!DOCTYPE html>
         // 모바일 HA 앱이거나 비관리자일 때 상단 HA 타이틀바 숨김
         if (!isHaApp && isAdmin !== false) return;
 
+        const isAndroidApp = isHaApp && /android/i.test(ua);
+        let safeTopExpr = "max(var(--safe-area-inset-top, 0px), env(safe-area-inset-top, 0px))";
+        try {
+          const probe = window.top.document.createElement("div");
+          probe.style.cssText = `position:fixed;top:0;left:0;visibility:hidden;pointer-events:none;padding-top:${safeTopExpr};`;
+          window.top.document.body.appendChild(probe);
+          const px = parseFloat(window.top.getComputedStyle(probe).paddingTop) || 0;
+          probe.remove();
+          if (px <= 0 && isAndroidApp) safeTopExpr = "36px";
+        } catch (e) {}
+
         const css = `
           .toolbar, header, .header, .mdc-top-app-bar, ha-menu-button, .title {
             display: none !important;
@@ -467,12 +478,21 @@ INDEX_HTML = """<!DOCTYPE html>
             padding: 0 !important;
             margin: 0 !important;
           }
-          .content, main, .mdc-top-app-bar--fixed-adjust, iframe {
+          .content, main, .mdc-top-app-bar--fixed-adjust {
             padding-top: 0 !important;
             margin-top: 0 !important;
             top: 0 !important;
             height: 100dvh !important;
             max-height: 100dvh !important;
+          }
+          iframe {
+            padding-top: ${safeTopExpr} !important;
+            box-sizing: border-box !important;
+            margin-top: 0 !important;
+            top: 0 !important;
+            height: 100dvh !important;
+            max-height: 100dvh !important;
+            background: var(--primary-background-color, #ffffff) !important;
           }
         `;
 
@@ -526,7 +546,7 @@ INDEX_HTML = """<!DOCTYPE html>
     hideParentHaIngressHeader();
 
     document.getElementById("btnBackHome").addEventListener("click", () => {
-      const target = "/home-bubble/energy";
+      const target = "/home-bubble/home";
       try {
         if (window.top && window.top !== window) {
           window.top.history.pushState(null, "", target);
